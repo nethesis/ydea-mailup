@@ -12,3 +12,7 @@ __pycache__/
 # Census output and editor settings
 census.txt
 .vscode/
+
+# Per-agent check lists and office lock files
+*-da-verificare/
+.~lock.*

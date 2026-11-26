@@ -55,6 +55,7 @@ Options:
   | `da verificare` | Everything else: no recent invoice or contract, type not `Prospect` |
 
   An invoice or a contract wins over the Ydea type: a company with type `Prospect` and a recent invoice is a customer. This only sees contracts and invoices recorded in Ydea.
+- Former customers: in Ydea, a company whose name starts with `xxx` (any case, e.g. `xxxACME SRL` or `XXX_ACME SRL`) is a former customer. The script leaves these companies and their contacts out of every output, MailUp and check lists included, whatever their invoices or contracts.
 - The script prints a per-agent table on stderr: companies, companies with email, customers, prospects, companies to check, contact emails. A company with two agents counts for both.
 - Reading the invoices takes about 10 minutes (about 600 pages for 24 months); `--no-classify` skips it.
 - With `--since`, contacts of companies not modified since that date have no known agent: do not combine `--since` and `--agente` for a full list.
@@ -78,6 +79,8 @@ CSV: one row per company and one row per contact, with columns `fonte` (`anagraf
 
 JSON: companies with their contacts nested under `contatti`, plus `agenti`, `tipo`, `segmento`, `contrattoAttivo` and `fatturaRecente` on each company. A contact whose company is not in the output (no email, or unchanged with `--since`) appears under a company entry with only `id`, `ragioneSociale` and `partitaIva`, without `email`, `pec` and `dataModifica`. Contacts without a company go under `contattiSenzaAnagrafica`.
 
+On a full run (not with `--since`, `--no-details` or `--no-classify`) the JSON also has `fuoriPerimetro`: the emails Ydea knows that are not imported, as salted SHA-256 hashes (`sale` and `sha256`). They are the company and contact emails of other sales agents, of `xxx` companies and of companies to check, minus any address that is also imported. The salt is new at every run. A hash cannot be read back, but anyone who already has an address can check whether it is in the list: the file stays private.
+
 ## MailUp sync
 
 `mailup_sync.py` imports the JSON written by `ydea_clienti.py --format json` into one MailUp list:
@@ -99,8 +102,11 @@ Behaviour:
 
 - Dry run by default: nothing is written to MailUp without `--apply`.
 - Adds and updates. Nobody is ever unsubscribed from the list.
-- Group moves: a recipient that Ydea now puts in the other segment is removed from its old group (`DELETE Console/Group/{id}/Unsubscribe/{recipient}`). Removing from a group does not unsubscribe from the list.
-- A recipient in neither segment any more (for example a customer without invoices for 24 months) is left in its group; the script reports how many.
+- Group moves: a recipient that Ydea now puts in the other segment is removed from its old group (`DELETE Console/Group/{id}/Unsubscribe/{recipient}`). Removing from a group does not unsubscribe from the list: marketing sends to the groups, never to the whole list.
+- Out of scope: a recipient whose email is in `fuoriPerimetro` is removed from both groups. This covers a customer moved to another sales agent or to a partner, a former customer renamed `xxx`, and a customer without invoices for 24 months.
+- Unknown to Ydea: a recipient that Ydea does not know at all (added by hand in MailUp, company deleted from Ydea, email changed) is left in its group; the script reports how many. Do not add recipients by hand to the `Ydea - ...` groups.
+- Safety stop: before writing anything, the script stops if the removals from a group exceed `--max-removals` percent of its members (default 10, at least 10 removals always allowed). A wrong `YDEA_AGENTI` would otherwise empty the groups. Raise the value only when the removals are expected.
+- A JSON without `fuoriPerimetro` (partial run) removes nobody from the groups, except for group moves.
 - An email in both segments (for example an address shared by two companies) goes to `Ydea - Clienti` only.
 - Recipients already unsubscribed in MailUp stay unsubscribed: the import never sets `ConfirmEmail`, and MailUp does not resubscribe them on import.
 - New recipients are imported as subscribed, without a confirmation email.

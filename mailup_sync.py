@@ -8,10 +8,17 @@ one MailUp list, the emails of each company and of its contacts by segment:
 Companies "da verificare" and contacts without a company are not imported.
 An email in both segments goes to Clienti only.
 
-Group changes: a recipient that moved from one segment to the other is
-removed from the old group. Removing from a group is not an unsubscription:
-the recipient stays subscribed to the list. Nobody is ever unsubscribed, and
-a recipient that is in neither segment any more is left where it is.
+Group changes, all done by removing from a group, never by unsubscribing
+from the list:
+  - a recipient that moved from one segment to the other leaves the old group
+  - a recipient that Ydea lists as out of scope (other sales agent, former
+    customer "xxx", company to check) leaves both groups, unless the same
+    email is still imported. The JSON holds these emails as salted hashes.
+  - a recipient unknown to Ydea (added by hand, company deleted, email
+    changed) is left where it is and only counted
+Before writing anything, the script stops if the removals from a group
+exceed --max-removals percent of its members (at least 10 are always
+allowed): a wrong agent filter must not empty the groups.
 Recipients already unsubscribed in MailUp stay unsubscribed (the import never
 sends ConfirmEmail).
 
@@ -36,7 +43,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ydea_clienti import load_env_file, log
+from ydea_clienti import email_hash, load_env_file, log, normalize_email
 
 TOKEN_URL = os.environ.get("MAILUP_TOKEN_URL", "https://services.mailup.com/Authorization/OAuth/Token")
 CONSOLE_URL = os.environ.get("MAILUP_CONSOLE_URL", "https://services.mailup.com/API/v1.1/Rest/ConsoleService.svc")
@@ -46,6 +53,7 @@ SEGMENT_GROUP = {"cliente": "clienti", "prospect": "prospect"}
 # now puts it in the group on the right.
 MOVES = (("prospect", "clienti"), ("clienti", "prospect"))
 REMOVE_PAUSE = 0.25  # MailUp allows 5 calls per second per method
+MIN_REMOVALS_ALLOWED = 10  # always allowed per group, whatever --max-removals
 
 # MailUp dynamic fields matched by their description (case-insensitive).
 FIELD_ALIASES = {
@@ -164,7 +172,7 @@ def build_recipients(document):
              "skipped_emails": 0, "orphans": 0, "classified": 0}
 
     def add(group, email, values):
-        email = (email or "").strip().lower()
+        email = normalize_email(email)
         if not email:
             return
         if email in groups[group]:
@@ -253,16 +261,43 @@ def group_members(client, group_id):
     return members
 
 
-def plan_moves(client, group_ids, recipients):
-    """Recipients to take out of a group because Ydea moved them to the
-    other one, and how many members are in neither segment any more."""
+def load_out_of_scope(document):
+    """(salt, set of hashes) of the out-of-scope emails, or None if the JSON
+    has none (partial run, or written by an older version)."""
+    section = document.get("fuoriPerimetro")
+    if not isinstance(section, dict) or not section.get("sale"):
+        return None
+    return section["sale"], set(section.get("sha256") or [])
+
+
+def plan_removals(client, group_ids, recipients, out_of_scope):
+    """What to take out of each group, from its current members:
+    moves[old]   {email: id} now in the other segment
+    leaving[key] {email: id} out of scope for Ydea and not imported
+    unknown[key] count of members unknown to Ydea, left in the group
+    sizes[key]   members of the group"""
     members = {key: group_members(client, gid) for key, gid in group_ids.items()}
-    removals = {}
-    for old, new in MOVES:
-        removals[old] = {email: rid for email, rid in members[old].items() if email in recipients[new]}
+    moves = {old: {e: rid for e, rid in members[old].items() if e in recipients[new]}
+             for old, new in MOVES}
     every = set(recipients["clienti"]) | set(recipients["prospect"])
-    stale = {key: sum(1 for email in members[key] if email not in every) for key in members}
-    return removals, stale
+    salt, hashes = out_of_scope or ("", set())
+    leaving, unknown = {}, {}
+    for key, found in members.items():
+        gone = {e: rid for e, rid in found.items() if e not in every}
+        leaving[key] = {e: rid for e, rid in gone.items() if out_of_scope and email_hash(salt, e) in hashes}
+        unknown[key] = len(gone) - len(leaving[key])
+    sizes = {key: len(found) for key, found in members.items()}
+    return {"moves": moves, "leaving": leaving, "unknown": unknown, "sizes": sizes}
+
+
+def over_limit(plan, max_percent):
+    """Groups whose removals exceed the allowed share of their members."""
+    over = []
+    for key, size in plan["sizes"].items():
+        count = len(plan["leaving"][key]) + len(plan["moves"].get(key, {}))
+        if count > max(MIN_REMOVALS_ALLOWED, size * max_percent / 100):
+            over.append((key, count, size))
+    return over
 
 
 def remove_from_group(client, group_id, recipient_ids):
@@ -306,6 +341,9 @@ def parse_args():
                         help="create the groups if missing (only with --apply)")
     parser.add_argument("--batch-size", type=int, default=500, help="recipients per import (default: 500)")
     parser.add_argument("--poll", type=float, default=5, help="seconds between import status checks (default: 5)")
+    parser.add_argument("--max-removals", type=float, default=10, metavar="PERCENT",
+                        help="stop before writing if the removals from a group exceed this share "
+                             f"of its members; {MIN_REMOVALS_ALLOWED} are always allowed (default: 10)")
     parser.add_argument("--env-file", default=os.path.join(script_dir, ".env"),
                         help="env file (default: .env next to the script)")
     return parser.parse_args()
@@ -324,6 +362,11 @@ def main():
 
     agents = document.get("filtroAgenti")
     log(f"{args.input}: sales agents {', '.join(agents) if agents else 'all (no filter)'}")
+    out_of_scope = load_out_of_scope(document)
+    if out_of_scope:
+        log(f"out of scope for Ydea: {len(out_of_scope[1])} emails")
+    else:
+        log(f"{args.input} has no out-of-scope emails (partial run?): nobody leaves the groups")
     recipients, stats = build_recipients(document)
     if document.get("anagrafiche") and not stats["classified"]:
         log(f"{args.input} has no segments: run ydea_clienti.py --format json without --no-classify")
@@ -361,33 +404,53 @@ def main():
                 log(f"group '{name}': {'found' if name in existing else 'missing (needs --create-groups)'}")
             if all(name in existing for name in names.values()):
                 group_ids = {key: existing[name] for key, name in names.items()}
-                report_moves(*plan_moves(client, group_ids, recipients), names, "would be removed")
+                plan = plan_removals(client, group_ids, recipients, out_of_scope)
+                report_removals(plan, names, "would be removed")
+                if report_over_limit(plan, args.max_removals, names):
+                    log("with --apply the script would stop before writing")
             log("dry run: nothing written to MailUp (add --apply)")
             return 0
 
         group_ids = resolve_groups(client, list_id, names, args.create_groups)
+        # Planned before the import: the import never adds an out-of-scope
+        # email, and recipient ids do not change.
+        plan = plan_removals(client, group_ids, recipients, out_of_scope)
+        if report_over_limit(plan, args.max_removals, names):
+            log("stopped: nothing written to MailUp; check the agent filter, "
+                "or raise --max-removals if the removals are expected")
+            return 1
         for key in DEFAULT_GROUPS:
             items = [to_mailup(email, values, field_ids) for email, values in recipients[key].items()]
             log(f"{names[key]}: importing {len(items)}")
             totals = import_group(client, group_ids[key], items, args.batch_size, args.poll)
             log(f"{names[key]}: {totals['CreatedRecipients']} created, "
                 f"{totals['UpdatedRecipients']} updated, {totals['NotValidRecipients']} not valid")
-        removals, stale = plan_moves(client, group_ids, recipients)
-        for key, found in removals.items():
-            remove_from_group(client, group_ids[key], found.values())
-        report_moves(removals, stale, names, "removed")
+        for key in DEFAULT_GROUPS:
+            ids = set(plan["moves"].get(key, {}).values()) | set(plan["leaving"][key].values())
+            remove_from_group(client, group_ids[key], sorted(ids))
+        report_removals(plan, names, "removed")
     except MailUpError as err:
         log(f"error: {err}")
         return 1
     return 0
 
 
-def report_moves(removals, stale, names, verb):
+def report_removals(plan, names, verb):
     for old, new in MOVES:
-        log(f"{names[old]}: {len(removals[old])} recipients moved to {names[new]}, {verb} from {names[old]}")
-    for key, count in stale.items():
-        if count:
-            log(f"{names[key]}: {count} recipients in neither segment any more, left in the group")
+        log(f"{names[old]}: {len(plan['moves'][old])} recipients moved to {names[new]}, "
+            f"{verb} from {names[old]}")
+    for key in DEFAULT_GROUPS:
+        log(f"{names[key]}: {len(plan['leaving'][key])} recipients out of scope for Ydea, {verb}")
+        if plan["unknown"][key]:
+            log(f"{names[key]}: {plan['unknown'][key]} recipients unknown to Ydea, left in the group")
+
+
+def report_over_limit(plan, max_percent, names):
+    over = over_limit(plan, max_percent)
+    for key, count, size in over:
+        log(f"{names[key]}: {count} removals out of {size} members, over the limit "
+            f"of {max_percent:g}% (at least {MIN_REMOVALS_ALLOWED})")
+    return bool(over)
 
 
 if __name__ == "__main__":

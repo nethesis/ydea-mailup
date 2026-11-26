@@ -10,6 +10,13 @@ Each company gets a segment, inherited by its contacts:
   prospect       Ydea type "Prospect" and not a customer
   da verificare  everything else (no recent invoice or contract, type not Prospect)
 
+Companies whose name starts with "xxx" (any case) are former customers by
+convention: they and their contacts are left out of every output.
+
+On a full run the JSON also lists, as salted SHA-256 hashes, the emails Ydea
+knows that are not imported (other sales agents, "xxx" companies, companies
+to check): mailup_sync.py removes those from its groups.
+
 It also writes, for checking by hand: the prospects and leads in one CSV, and
 one CSV per sales agent with the companies to check.
 
@@ -25,9 +32,11 @@ counts is printed on the terminal.
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import time
 import urllib.error
@@ -59,7 +68,11 @@ CSV_COLUMNS = [
 SEGMENT_CUSTOMER = "cliente"
 SEGMENT_PROSPECT = "prospect"
 SEGMENT_CHECK = "da verificare"
+# Segments that mailup_sync.py imports.
+IMPORTED_SEGMENTS = (SEGMENT_CUSTOMER, SEGMENT_PROSPECT)
 NO_AGENT = "(no agent)"
+# Name prefix that marks a former customer in Ydea, e.g. "xxxACME SRL".
+FORMER_CUSTOMER_PREFIX = "xxx"
 
 PROSPECT_LEAD_COLUMNS = [
     "fonte",
@@ -310,6 +323,11 @@ def classify(anagrafiche, contracts, invoiced):
             company["_segmento"] = SEGMENT_CHECK
 
 
+def is_former_customer(name):
+    """True for a company name marked as former customer ("xxx..." in any case)."""
+    return (name or "").strip().lower().startswith(FORMER_CUSTOMER_PREFIX)
+
+
 def matches_agent(company, wanted):
     names = [name.lower() for name in company.get("_agenti", [])]
     return any(token in name for token in wanted for name in names)
@@ -351,6 +369,31 @@ def summary_by_agent(anagrafiche, contatti, classified):
 
 def has_email(record):
     return bool((record.get("email") or "").strip())
+
+
+def normalize_email(value):
+    return (value or "").strip().lower()
+
+
+def email_hash(salt, email):
+    """Salted SHA-256 of a normalized email: comparable, not readable."""
+    return hashlib.sha256((salt + normalize_email(email)).encode("utf-8")).hexdigest()
+
+
+def out_of_scope_hashes(all_companies, all_contacts, kept_companies, kept_contacts):
+    """Hashes of the emails Ydea knows that are not imported into MailUp.
+
+    Imported: company and contact emails of the kept companies in an imported
+    segment. Every other company or contact email read from Ydea is out of
+    scope, unless the same address is also imported. A fresh random salt per
+    run keeps the hashes of one file from matching those of another."""
+    imported_ids = {a.get("id") for a in kept_companies if a.get("_segmento") in IMPORTED_SEGMENTS}
+    imported = {normalize_email(a.get("email")) for a in kept_companies if a.get("id") in imported_ids}
+    imported |= {normalize_email(c.get("email")) for c in kept_contacts if c.get("aziendaId") in imported_ids}
+    known = {normalize_email(r.get("email")) for r in list(all_companies) + list(all_contacts)}
+    out = (known - imported) - {""}
+    salt = secrets.token_hex(16)
+    return {"sale": salt, "sha256": sorted(email_hash(salt, e) for e in out)}
 
 
 
@@ -399,7 +442,7 @@ def company_extra(company):
     return extra
 
 
-def build_json(anagrafiche, contatti, by_id, since, wanted):
+def build_json(anagrafiche, contatti, by_id, since, wanted, out_of_scope=None):
     companies = {}
     for a in anagrafiche:
         companies[a.get("id")] = {
@@ -437,13 +480,16 @@ def build_json(anagrafiche, contatti, by_id, since, wanted):
                 "contatti": [],
             }
         companies[company_id]["contatti"].append(contact)
-    return {
+    document = {
         "generato": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "modificatiDal": since,
         "filtroAgenti": wanted,
         "anagrafiche": list(companies.values()),
         "contattiSenzaAnagrafica": orphans,
     }
+    if out_of_scope is not None:
+        document["fuoriPerimetro"] = out_of_scope
+    return document
 
 
 def open_private(path):
@@ -655,13 +701,31 @@ def main():
         return 1
 
     classify(anagrafiche, contracts, invoiced)
+    all_anagrafiche, all_contatti = anagrafiche, contatti
     if wanted:
         anagrafiche = [a for a in anagrafiche if matches_agent(a, wanted)]
         kept = {a.get("id") for a in anagrafiche}
         contatti = [c for c in contatti if c.get("aziendaId") in kept]
         log(f"agent filter {', '.join(wanted)}: {len(anagrafiche)} companies, {len(contatti)} contacts")
+    # Contacts also carry their company name: with --since their company may
+    # not be in the list, so check both the id and the name.
+    former = {a.get("id") for a in anagrafiche if is_former_customer(a.get("ragioneSociale"))}
+    contacts_before = len(contatti)
+    anagrafiche = [a for a in anagrafiche if a.get("id") not in former]
+    contatti = [c for c in contatti
+                if c.get("aziendaId") not in former and not is_former_customer(c.get("azienda"))]
+    log(f"former customers (name starting with {FORMER_CUSTOMER_PREFIX}): {len(former)} companies, "
+        f"{contacts_before - len(contatti)} contacts left out")
     if not args.no_details:
         summary_by_agent(anagrafiche, contatti, contracts is not None)
+
+    # Out-of-scope emails need every company with its email and segment:
+    # a partial run (--since, --no-details, --no-classify) could list an
+    # address that an unread company still imports.
+    out_of_scope = None
+    if not (since or args.no_details or args.no_classify):
+        out_of_scope = out_of_scope_hashes(all_anagrafiche, all_contatti, anagrafiche, contatti)
+        log(f"out of scope: {len(out_of_scope['sha256'])} emails known to Ydea and not imported")
 
     # Keep only records with an email; the full company list still resolves
     # the company name and VAT number of each contact.
@@ -676,7 +740,7 @@ def main():
         written.append(path)
     if args.format in ("json", "both"):
         path = args.output + ".json"
-        write_json(path, build_json(anagrafiche_email, contatti_email, by_id, since, wanted))
+        write_json(path, build_json(anagrafiche_email, contatti_email, by_id, since, wanted, out_of_scope))
         written.append(path)
     if check_lists:
         if wanted:
