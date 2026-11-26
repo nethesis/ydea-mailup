@@ -1,0 +1,14 @@
+# Credentials
+.env
+.env.*
+!.env.example
+
+# Output: customer personal data
+*.csv
+*.json
+
+__pycache__/
+
+# Census output and editor settings
+census.txt
+.vscode/

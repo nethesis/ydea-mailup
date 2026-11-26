@@ -1,0 +1,129 @@
+# ydea-mailup
+
+Reads customer email addresses from Ydea Cloud (API v2), splits them into customers and prospects, and imports them into MailUp.
+
+- Companies: `GET /anagrafiche`, fields `email` and `pec`
+- Contacts: `GET /contatti`, field `email`, linked to their company by `aziendaId`
+
+Requires Python 3.9 or later; no external libraries.
+
+## Setup
+
+```bash
+cp .env.example .env
+chmod 600 .env
+# fill YDEA_ID and YDEA_API_KEY (Ydea: Settings > My Company > API)
+```
+
+The variables can also come from the environment.
+
+`YDEA_AGENTI` (comma-separated, e.g. `gaggiano,angelini`) keeps only the companies of those sales agents, and their contacts and leads. Today the newsletter covers the companies of Gaggiano and Angelini only. The JSON records the filter in `filtroAgenti`, and `mailup_sync.py` prints it.
+
+## Usage
+
+```bash
+./ydea_clienti.py                         # everything, CSV
+./ydea_clienti.py --format json           # everything, JSON grouped by company
+./ydea_clienti.py --format both --since 2026-11-01   # only records modified since that date
+```
+
+Options:
+
+| Option | Meaning |
+|-|-|
+| `--format csv\|json\|both` | Output format, default `csv` |
+| `--output PATH` | Output path without extension, default `ydea-clienti` |
+| `--since YYYY-MM-DD` | Only records modified on or after that date (UTC) |
+| `--no-details` | Skip the per-company detail: no company email, PEC or sales agent |
+| `--agente NAME` | Only companies of this sales agent (case-insensitive part of the Ydea name, e.g. `gaggiano`), and their contacts; repeat for more agents. Default: `YDEA_AGENTI` |
+| `--tutti-gli-agenti` | Ignore `YDEA_AGENTI`: companies of every agent |
+| `--mesi-fatture N` | A company is a customer with an active contract or an invoice in the last N months, default 24 |
+| `--no-classify` | Skip contracts and invoices: no segment, no check lists |
+| `--no-check-lists` | Do not write the prospect/lead list and the per-agent lists to check |
+| `--env-file PATH` | Env file, default `.env` next to the script |
+| `--pause SECONDS` | Pause between requests, default 0.15 |
+
+## Sales agent and segment
+
+- Sales agent: the fields `agente1`…`agente5` of the company (in practice almost always `agente1`). Contacts inherit the agent of their company.
+- Segment, inherited by the contacts of the company:
+
+  | Segment | Rule |
+  |-|-|
+  | `cliente` | Active contract (expiry today or later, or none) or at least one invoice in the last `--mesi-fatture` months |
+  | `prospect` | Ydea type `Prospect`, and not a customer |
+  | `da verificare` | Everything else: no recent invoice or contract, type not `Prospect` |
+
+  An invoice or a contract wins over the Ydea type: a company with type `Prospect` and a recent invoice is a customer. This only sees contracts and invoices recorded in Ydea.
+- The script prints a per-agent table on stderr: companies, companies with email, customers, prospects, companies to check, contact emails. A company with two agents counts for both.
+- Reading the invoices takes about 10 minutes (about 600 pages for 24 months); `--no-classify` skips it.
+- With `--since`, contacts of companies not modified since that date have no known agent: do not combine `--since` and `--agente` for a full list.
+
+The filter is computed from Ydea at every run on purpose: a saved list of customer ids would go stale as companies are reassigned or contracts expire.
+
+## Check lists
+
+Two outputs are meant for the sales agents, to fix the data in Ydea:
+
+- `ydea-clienti-prospect-lead.csv`: every company with type `Prospect`, also those that are customers (column `segmento`, to spot the type to fix), and every Ydea lead (`fonte` = `lead`). Leads are not imported into MailUp.
+- `ydea-clienti-da-verificare/<agent>.csv`: one file per sales agent with the companies `da verificare`, also those without email, and an empty column `decisione` to fill in: prospect, former customer, or to delete. `senza-agente.csv` holds the companies without an agent. The CSV files already in the directory are removed at every run.
+
+They are written only on a full run: not with `--since`, `--no-details` or `--no-classify`. With `--agente`, they hold that agent's companies and leads only.
+
+## Output
+
+Only records with an email address are written: companies with an empty `email` (even if they have a PEC address) and contacts with an empty `email` are left out.
+
+CSV: one row per company and one row per contact, with columns `fonte` (`anagrafica` or `contatto`), `anagrafica_id`, `ragione_sociale`, `partita_iva`, `contatto_id`, `nome`, `cognome`, `ruolo`, `email`, `pec`, `agente`, `tipo` (Ydea type), `segmento` (empty with `--no-classify`), `data_modifica`.
+
+JSON: companies with their contacts nested under `contatti`, plus `agenti`, `tipo`, `segmento`, `contrattoAttivo` and `fatturaRecente` on each company. A contact whose company is not in the output (no email, or unchanged with `--since`) appears under a company entry with only `id`, `ragioneSociale` and `partitaIva`, without `email`, `pec` and `dataModifica`. Contacts without a company go under `contattiSenzaAnagrafica`.
+
+## MailUp sync
+
+`mailup_sync.py` imports the JSON written by `ydea_clienti.py --format json` into one MailUp list:
+
+- segment `cliente`: company and contact emails into the group `Ydea - Clienti`
+- segment `prospect`: company and contact emails into the group `Ydea - Prospect`
+- segment `da verificare`, and contacts without a company: not imported
+
+Contacts get the MailUp fields nome, cognome and azienda; companies get azienda.
+
+```bash
+./ydea_clienti.py --format json
+./mailup_sync.py                          # dry run: counts, checks login, fields, groups and group moves
+./mailup_sync.py --apply --create-groups  # first real import, creates the groups if missing
+./mailup_sync.py --apply                  # later imports
+```
+
+Behaviour:
+
+- Dry run by default: nothing is written to MailUp without `--apply`.
+- Adds and updates. Nobody is ever unsubscribed from the list.
+- Group moves: a recipient that Ydea now puts in the other segment is removed from its old group (`DELETE Console/Group/{id}/Unsubscribe/{recipient}`). Removing from a group does not unsubscribe from the list.
+- A recipient in neither segment any more (for example a customer without invoices for 24 months) is left in its group; the script reports how many.
+- An email in both segments (for example an address shared by two companies) goes to `Ydea - Clienti` only.
+- Recipients already unsubscribed in MailUp stay unsubscribed: the import never sets `ConfirmEmail`, and MailUp does not resubscribe them on import.
+- New recipients are imported as subscribed, without a confirmation email.
+- Empty Ydea values are not sent, so they never blank a field already filled in MailUp.
+- The same email in more than one Ydea record is imported once; the first record wins.
+- Imports run in batches (`--batch-size`, default 500), one at a time, because MailUp runs one import at a time.
+
+The MailUp fields are matched by description (`nome`/`name`, `cognome`/`surname`, `azienda`/`company`). A field that is not found is left out, with a warning.
+
+## Census
+
+`ydea_census.py` prints aggregate counts only, never names or addresses, to plan the MailUp sync: company types (`tipo`), `optIn` values, lead states, email duplicates and overlaps between companies, contacts and leads.
+
+```bash
+./ydea_census.py                # detail of a random sample of 300 records per entity
+./ydea_census.py --sample 0     # detail of every record (slow)
+./ydea_census.py --no-leads
+```
+
+Company type and `optIn` are not in the list endpoints, so they come from the detail of the sampled records.
+
+## Notes
+
+- According to the vendor spec, the `/anagrafiche` list returns a slim record without `email` and `pec`. When that happens, the script reads `/anagrafica/{id}` for every company, which is slow on a full run (one request per company). `--since` keeps that cost low on later runs.
+- The token lasts one hour; the script logs in again once on a `401`.
+- The output files hold personal data. They are created with mode 600 and ignored by git. Do not share them.
