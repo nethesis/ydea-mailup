@@ -33,6 +33,7 @@ import argparse
 import csv
 import datetime as dt
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -168,13 +169,17 @@ class YdeaClient:
                     delay *= 2
                     continue
                 raise
-            except urllib.error.URLError as err:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as err:
+                # Network errors, also those raised while reading the
+                # response (read timeout, connection reset): every Ydea call
+                # here can be repeated safely.
+                reason = getattr(err, "reason", None) or repr(err)
                 if attempt < MAX_ATTEMPTS:
-                    log(f"  {method} {path}: {err.reason}, retry in {delay} s")
+                    log(f"  {method} {path}: {reason}, retry in {delay} s")
                     time.sleep(delay)
                     delay *= 2
                     continue
-                raise YdeaError(f"{method} {path}: {err.reason}") from err
+                raise YdeaError(f"{method} {path}: {reason}") from err
         raise YdeaError(f"{method} {path}: too many attempts")
 
     def login(self):

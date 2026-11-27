@@ -38,6 +38,7 @@ The output never shows email addresses or names, only counts.
 import argparse
 import base64
 import datetime as dt
+import http.client
 import json
 import os
 import sys
@@ -145,6 +146,16 @@ class MailUpClient:
                     delay *= 2
                     continue
                 raise MailUpError(f"{method} {path}: {err.reason}") from err
+            except (TimeoutError, ConnectionError, http.client.HTTPException) as err:
+                # Raised after the request was sent: MailUp may have done it
+                # already. Repeat reads and removals only, never a POST (a
+                # second import or a duplicate group).
+                if method in ("GET", "DELETE") and attempt < MAX_ATTEMPTS:
+                    log(f"  {method} {path}: {err!r}, retry in {delay} s")
+                    time.sleep(delay)
+                    delay *= 2
+                    continue
+                raise MailUpError(f"{method} {path}: {err!r}") from err
 
     def collection(self, path):
         """Read every page of a MailUp collection (Items, PageNumber from 0)."""
