@@ -7,6 +7,23 @@ Reads customer email addresses from Ydea Cloud (API v2), splits them into custom
 
 Requires Python 3.9 or later; no external libraries.
 
+Three scripts:
+
+| Script | What it does |
+|-|-|
+| `sync_ydea_mailup.py` | The command to schedule and to run on request: `read_ydea.py`, then `write_mailup.py` |
+| `read_ydea.py` | Reads Ydea, writes `ydea-clienti.json`; on request also a CSV and the check lists for the sales agents |
+| `write_mailup.py` | Imports `ydea-clienti.json` into the MailUp groups |
+
+```bash
+./sync_ydea_mailup.py                    # dry run: reads Ydea, shows what would change in MailUp
+./sync_ydea_mailup.py --apply            # weekly run and run on request
+./sync_ydea_mailup.py --apply --create-groups   # first run on a new list
+./read_ydea.py --format both --check-lists      # by hand: CSV and check lists for the sales agents
+```
+
+`sync_ydea_mailup.py` stops if reading Ydea fails, and never writes CSV files or check lists. It takes `--apply`, `--create-groups`, `--max-removals`, `--import-timeout` and `--env-file`.
+
 ## Setup
 
 ```bash
@@ -17,21 +34,21 @@ chmod 600 .env
 
 The variables can also come from the environment.
 
-`YDEA_AGENTI` (comma-separated, e.g. `gaggiano,angelini`) keeps only the companies of those sales agents, and their contacts and leads. Today the newsletter covers the companies of Gaggiano and Angelini only. The JSON records the filter in `filtroAgenti`, and `mailup_sync.py` prints it.
+`YDEA_AGENTI` (comma-separated, e.g. `gaggiano,angelini`) keeps only the companies of those sales agents, and their contacts and leads. Today the newsletter covers the companies of Gaggiano and Angelini only. The JSON records the filter in `filtroAgenti`, and `write_mailup.py` prints it.
 
 ## Usage
 
 ```bash
-./ydea_clienti.py                         # everything, CSV
-./ydea_clienti.py --format json           # everything, JSON grouped by company
-./ydea_clienti.py --format both --since 2026-11-01   # only records modified since that date
+./read_ydea.py                            # everything, JSON grouped by company
+./read_ydea.py --format both --check-lists   # also CSV and the check lists
+./read_ydea.py --format both --since 2026-11-01   # only records modified since that date
 ```
 
 Options:
 
 | Option | Meaning |
 |-|-|
-| `--format csv\|json\|both` | Output format, default `csv` |
+| `--format csv\|json\|both` | Output format, default `json` |
 | `--output PATH` | Output path without extension, default `ydea-clienti` |
 | `--since YYYY-MM-DD` | Only records modified on or after that date (UTC) |
 | `--no-details` | Skip the per-company detail: no company email, PEC or sales agent |
@@ -39,7 +56,7 @@ Options:
 | `--tutti-gli-agenti` | Ignore `YDEA_AGENTI`: companies of every agent |
 | `--mesi-fatture N` | A company is a customer with an active contract or an invoice in the last N months, default 24 |
 | `--no-classify` | Skip contracts and invoices: no segment, no check lists |
-| `--no-check-lists` | Do not write the prospect/lead list and the per-agent lists to check |
+| `--check-lists` | Also write the prospect/lead list and the per-agent lists to check; reads the leads too |
 | `--env-file PATH` | Env file, default `.env` next to the script |
 | `--pause SECONDS` | Pause between requests, default 0.15 |
 
@@ -69,7 +86,7 @@ Two outputs are meant for the sales agents, to fix the data in Ydea:
 - `ydea-clienti-prospect-lead.csv`: every company with type `Prospect`, also those that are customers (column `segmento`, to spot the type to fix), and every Ydea lead (`fonte` = `lead`). Leads are not imported into MailUp.
 - `ydea-clienti-da-verificare/<agent>.csv`: one file per sales agent with the companies `da verificare`, also those without email. The sales agent fixes each company in Ydea: prefix `xxx` for a former customer, another agent for a company now followed by someone else, the contract for a customer, the email. `senza-agente.csv` holds the companies without an agent. The CSV files already in the directory are removed at every run.
 
-They are written only on a full run: not with `--since`, `--no-details` or `--no-classify`. With `--agente`, they hold that agent's companies and leads only.
+They are written only with `--check-lists`, and only on a full run: not with `--since`, `--no-details` or `--no-classify`. With `--agente`, they hold that agent's companies and leads only.
 
 ## Output
 
@@ -83,7 +100,7 @@ On a full run (not with `--since`, `--no-details` or `--no-classify`) the JSON a
 
 ## MailUp sync
 
-`mailup_sync.py` imports the JSON written by `ydea_clienti.py --format json` into one MailUp list:
+`write_mailup.py` imports the JSON written by `read_ydea.py` into one MailUp list:
 
 - segment `cliente`: company and contact emails into the group `Ydea - Clienti`
 - segment `prospect`: company and contact emails into the group `Ydea - Prospect`
@@ -92,15 +109,16 @@ On a full run (not with `--since`, `--no-details` or `--no-classify`) the JSON a
 Contacts get the MailUp fields nome, cognome and azienda; companies get azienda.
 
 ```bash
-./ydea_clienti.py --format json
-./mailup_sync.py                          # dry run: counts, checks login, fields, groups and group moves
-./mailup_sync.py --apply --create-groups  # first real import, creates the groups if missing
-./mailup_sync.py --apply                  # later imports
+./read_ydea.py
+./write_mailup.py                          # dry run: counts, checks login, fields, groups and group moves
+./write_mailup.py --apply --create-groups  # first real import, creates the groups if missing
+./write_mailup.py --apply                  # later imports
 ```
 
 Behaviour:
 
 - Dry run by default: nothing is written to MailUp without `--apply`.
+- A JSON generated more than `--max-age` hours ago (default 12) is refused: run `read_ydea.py` again, or `sync_ydea_mailup.py`.
 - Adds and updates. Nobody is ever unsubscribed from the list.
 - Group moves: a recipient that Ydea now puts in the other segment is removed from its old group (`DELETE Console/Group/{id}/Unsubscribe/{recipient}`). Removing from a group does not unsubscribe from the list: marketing sends to the groups, never to the whole list.
 - Out of scope: a recipient whose email is in `fuoriPerimetro` is removed from both groups. This covers a customer moved to another sales agent or to a partner, a former customer renamed `xx` or `xxx`, and a customer without invoices for 24 months.

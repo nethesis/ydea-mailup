@@ -3,7 +3,7 @@
 
 Reads the company records (GET /anagrafiche, fields email and pec) and the
 contacts (GET /contatti, field email) and writes those with an email address
-to a CSV or JSON file. A company with only a PEC address is left out.
+to a JSON file for write_mailup.py, and on request to a CSV file. A company with only a PEC address is left out.
 
 Each company gets a segment, inherited by its contacts:
   cliente        active contract or invoice in the last --mesi-fatture months
@@ -15,10 +15,10 @@ or former customers by convention: they and their contacts are left out of every
 
 On a full run the JSON also lists, as salted SHA-256 hashes, the emails Ydea
 knows that are not imported (other sales agents, "xx" companies, companies
-to check): mailup_sync.py removes those from its groups.
+to check): write_mailup.py removes those from its groups.
 
-It also writes, for checking by hand: the prospects and leads in one CSV, and
-one CSV per sales agent with the companies to check.
+With --check-lists it also writes, for checking by hand: the prospects and
+leads in one CSV, and one CSV per sales agent with the companies to check.
 
 Credentials come from the environment or from an env file:
   YDEA_ID        company id   (Settings > My Company > API)
@@ -68,7 +68,7 @@ CSV_COLUMNS = [
 SEGMENT_CUSTOMER = "cliente"
 SEGMENT_PROSPECT = "prospect"
 SEGMENT_CHECK = "da verificare"
-# Segments that mailup_sync.py imports.
+# Segments that write_mailup.py imports.
 IMPORTED_SEGMENTS = (SEGMENT_CUSTOMER, SEGMENT_PROSPECT)
 NO_AGENT = "(no agent)"
 # Name prefix that marks a deleted or former customer in Ydea, e.g. "xxACME SRL"
@@ -610,8 +610,8 @@ def parse_args():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(
         description="Read customer email addresses (companies and contacts) from Ydea Cloud.")
-    parser.add_argument("--format", choices=("csv", "json", "both"), default="csv",
-                        help="output format (default: csv)")
+    parser.add_argument("--format", choices=("csv", "json", "both"), default="json",
+                        help="output format (default: json, the input of write_mailup.py)")
     parser.add_argument("--output", default="ydea-clienti",
                         help="output path without extension (default: ydea-clienti)")
     parser.add_argument("--since", metavar="YYYY-MM-DD",
@@ -629,8 +629,9 @@ def parse_args():
                              "in the last N months (default: 24)")
     parser.add_argument("--no-classify", action="store_true",
                         help="skip contracts and invoices: no segment, no check lists")
-    parser.add_argument("--no-check-lists", action="store_true",
-                        help="do not write the prospect/lead list and the per-agent lists to check")
+    parser.add_argument("--check-lists", action="store_true",
+                        help="also write the prospect/lead list and the per-agent lists to check "
+                             "(CSV, for the sales agents); reads the leads too")
     parser.add_argument("--env-file", default=os.path.join(script_dir, ".env"),
                         help="env file with YDEA_ID and YDEA_API_KEY (default: .env next to the script)")
     parser.add_argument("--pause", type=float, default=0.15,
@@ -676,8 +677,8 @@ def main():
 
     # The check lists need the full picture: every company, its type and
     # its segment.
-    check_lists = not (args.no_check_lists or args.no_classify or args.no_details or since)
-    if not args.no_check_lists and not check_lists:
+    check_lists = args.check_lists and not (args.no_classify or args.no_details or since)
+    if args.check_lists and not check_lists:
         log("check lists not written: they need the company details and the "
             "classification, and no --since")
 

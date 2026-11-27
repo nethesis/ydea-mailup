@@ -11,7 +11,7 @@ Prints aggregate counts only, never names or email addresses:
 Fields that the list endpoints do not return (company type, optIn) are read
 from the detail of a random sample of records, size set by --sample.
 
-Credentials: same as ydea_clienti.py (YDEA_ID, YDEA_API_KEY, .env file).
+Credentials: same as read_ydea.py (YDEA_ID, YDEA_API_KEY, .env file).
 """
 
 import argparse
@@ -23,7 +23,7 @@ import sys
 import time
 from collections import Counter
 
-from ydea_clienti import (
+from read_ydea import (
     DEFAULT_BASE_URL,
     YdeaClient,
     YdeaError,

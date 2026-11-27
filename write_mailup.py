@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import the Ydea customer emails into MailUp.
 
-Reads the JSON written by `ydea_clienti.py --format json` and imports, into
+Reads the JSON written by read_ydea.py and imports, into
 one MailUp list, the emails of each company and of its contacts by segment:
   - segment "cliente"  into the group "Ydea - Clienti"
   - segment "prospect" into the group "Ydea - Prospect"
@@ -22,7 +22,9 @@ allowed): a wrong agent filter must not empty the groups.
 Recipients already unsubscribed in MailUp stay unsubscribed (the import never
 sends ConfirmEmail).
 
-Dry run by default: without --apply nothing is written to MailUp.
+Dry run by default: without --apply nothing is written to MailUp. A JSON
+older than --max-age hours is refused, so a failed read of Ydea never leads
+to a sync with stale data. sync_ydea_mailup.py runs both steps.
 
 Configuration (environment or .env file):
   MAILUP_CLIENT_ID, MAILUP_CLIENT_SECRET   API keys (Developer's corner)
@@ -35,6 +37,7 @@ The output never shows email addresses or names, only counts.
 
 import argparse
 import base64
+import datetime as dt
 import json
 import os
 import sys
@@ -43,7 +46,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ydea_clienti import email_hash, load_env_file, log, normalize_email
+from read_ydea import email_hash, load_env_file, log, normalize_email
 
 TOKEN_URL = os.environ.get("MAILUP_TOKEN_URL", "https://services.mailup.com/Authorization/OAuth/Token")
 CONSOLE_URL = os.environ.get("MAILUP_CONSOLE_URL", "https://services.mailup.com/API/v1.1/Rest/ConsoleService.svc")
@@ -340,7 +343,9 @@ def parse_args():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(description="Import the Ydea customer emails into MailUp groups.")
     parser.add_argument("--input", default="ydea-clienti.json",
-                        help="JSON written by ydea_clienti.py --format json (default: ydea-clienti.json)")
+                        help="JSON written by read_ydea.py (default: ydea-clienti.json)")
+    parser.add_argument("--max-age", type=float, default=12, metavar="HOURS",
+                        help="refuse a JSON generated more than this many hours ago (default: 12)")
     parser.add_argument("--apply", action="store_true",
                         help="write to MailUp; without it the script only reports what it would do")
     parser.add_argument("--create-groups", action="store_true",
@@ -368,6 +373,16 @@ def main():
         log(f"cannot read {args.input}: {err}")
         return 2
 
+    try:
+        generated = dt.datetime.fromisoformat(document["generato"])
+        age = (dt.datetime.now(dt.timezone.utc) - generated).total_seconds() / 3600
+    except (KeyError, TypeError, ValueError):
+        log(f"{args.input}: no valid generation time ('generato'): run read_ydea.py again")
+        return 2
+    if age > args.max_age:
+        log(f"{args.input} was generated {age:.1f} hours ago, more than --max-age {args.max_age:g}: "
+            "run read_ydea.py again, or sync_ydea_mailup.py")
+        return 2
     agents = document.get("filtroAgenti")
     log(f"{args.input}: sales agents {', '.join(agents) if agents else 'all (no filter)'}")
     out_of_scope = load_out_of_scope(document)
@@ -377,7 +392,7 @@ def main():
         log(f"{args.input} has no out-of-scope emails (partial run?): nobody leaves the groups")
     recipients, stats = build_recipients(document)
     if document.get("anagrafiche") and not stats["classified"]:
-        log(f"{args.input} has no segments: run ydea_clienti.py --format json without --no-classify")
+        log(f"{args.input} has no segments: run read_ydea.py without --no-classify")
         return 2
     names = {key: os.environ.get(f"MAILUP_GROUP_{key.upper()}", default)
              for key, default in DEFAULT_GROUPS.items()}
