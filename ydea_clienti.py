@@ -10,11 +10,11 @@ Each company gets a segment, inherited by its contacts:
   prospect       Ydea type "Prospect" and not a customer
   da verificare  everything else (no recent invoice or contract, type not Prospect)
 
-Companies whose name starts with "xxx" (any case) are former customers by
-convention: they and their contacts are left out of every output.
+Companies whose name starts with "xx" (any case, so "xxx" too) are deleted
+or former customers by convention: they and their contacts are left out of every output.
 
 On a full run the JSON also lists, as salted SHA-256 hashes, the emails Ydea
-knows that are not imported (other sales agents, "xxx" companies, companies
+knows that are not imported (other sales agents, "xx" companies, companies
 to check): mailup_sync.py removes those from its groups.
 
 It also writes, for checking by hand: the prospects and leads in one CSV, and
@@ -71,8 +71,9 @@ SEGMENT_CHECK = "da verificare"
 # Segments that mailup_sync.py imports.
 IMPORTED_SEGMENTS = (SEGMENT_CUSTOMER, SEGMENT_PROSPECT)
 NO_AGENT = "(no agent)"
-# Name prefix that marks a former customer in Ydea, e.g. "xxxACME SRL".
-FORMER_CUSTOMER_PREFIX = "xxx"
+# Name prefix that marks a deleted or former customer in Ydea, e.g. "xxACME SRL"
+# or "xxxACME SRL". A real name starting with "xx" (e.g. "XXL") is caught too.
+FORMER_CUSTOMER_PREFIX = "xx"
 
 PROSPECT_LEAD_COLUMNS = [
     "fonte",
@@ -323,7 +324,7 @@ def classify(anagrafiche, contracts, invoiced):
 
 
 def is_former_customer(name):
-    """True for a company name marked as former customer ("xxx..." in any case)."""
+    """True for a company name marked as former customer ("xx..." or "xxx..." in any case)."""
     return (name or "").strip().lower().startswith(FORMER_CUSTOMER_PREFIX)
 
 

@@ -12,7 +12,7 @@ Group changes, all done by removing from a group, never by unsubscribing
 from the list:
   - a recipient that moved from one segment to the other leaves the old group
   - a recipient that Ydea lists as out of scope (other sales agent, former
-    customer "xxx", company to check) leaves both groups, unless the same
+    customer "xx"/"xxx", company to check) leaves both groups, unless the same
     email is still imported. The JSON holds these emails as salted hashes.
   - a recipient unknown to Ydea (added by hand, company deleted, email
     changed) is left where it is and only counted
