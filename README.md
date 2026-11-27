@@ -113,6 +113,7 @@ Behaviour:
 - Empty Ydea values are not sent, so they never blank a field already filled in MailUp.
 - The same email in more than one Ydea record is imported once; the first record wins.
 - Imports run in batches (`--batch-size`, default 500), one at a time, because MailUp runs one import at a time.
+- An import that MailUp does not complete within `--import-timeout` minutes (default 30), for example because it stays queued, stops the script with an error. The groups are left as they are, nobody is removed: run it again later.
 
 The MailUp fields are matched by description (`nome`/`name`, `cognome`/`surname`, `azienda`/`company`). A field that is not found is left out, with a warning.
 

@@ -307,21 +307,27 @@ def remove_from_group(client, group_id, recipient_ids):
         time.sleep(REMOVE_PAUSE)
 
 
-def wait_import(client, import_id, poll):
+def wait_import(client, import_id, poll, timeout):
+    """Wait for an import to complete; give up after `timeout` seconds, for
+    example when MailUp leaves it queued."""
+    deadline = time.monotonic() + timeout
     while True:
         status = client.call("GET", f"/Console/Import/{import_id}") or {}
         if status.get("Completed"):
             return status
+        if time.monotonic() >= deadline:
+            raise MailUpError(f"import {import_id} not completed after {timeout / 60:g} minutes; "
+                              "nobody was removed from the groups, run again later")
         time.sleep(poll)
 
 
-def import_group(client, group_id, items, batch_size, poll):
+def import_group(client, group_id, items, batch_size, poll, timeout):
     totals = {"CreatedRecipients": 0, "UpdatedRecipients": 0, "NotValidRecipients": 0}
     for start in range(0, len(items), batch_size):
         batch = items[start:start + batch_size]
         import_id = client.call("POST", f"/Console/Group/{group_id}/Recipients", body=batch)
         # MailUp runs one import at a time: wait before sending the next batch.
-        status = wait_import(client, import_id, poll)
+        status = wait_import(client, import_id, poll, timeout)
         for key in totals:
             totals[key] += int(status.get(key) or 0)
         log(f"  batch {start // batch_size + 1}: {len(batch)} sent, "
@@ -341,6 +347,8 @@ def parse_args():
                         help="create the groups if missing (only with --apply)")
     parser.add_argument("--batch-size", type=int, default=500, help="recipients per import (default: 500)")
     parser.add_argument("--poll", type=float, default=5, help="seconds between import status checks (default: 5)")
+    parser.add_argument("--import-timeout", type=float, default=30, metavar="MINUTES",
+                        help="stop if an import is not completed within this time (default: 30)")
     parser.add_argument("--max-removals", type=float, default=10, metavar="PERCENT",
                         help="stop before writing if the removals from a group exceed this share "
                              f"of its members; {MIN_REMOVALS_ALLOWED} are always allowed (default: 10)")
@@ -422,7 +430,8 @@ def main():
         for key in DEFAULT_GROUPS:
             items = [to_mailup(email, values, field_ids) for email, values in recipients[key].items()]
             log(f"{names[key]}: importing {len(items)}")
-            totals = import_group(client, group_ids[key], items, args.batch_size, args.poll)
+            totals = import_group(client, group_ids[key], items, args.batch_size, args.poll,
+                                  args.import_timeout * 60)
             log(f"{names[key]}: {totals['CreatedRecipients']} created, "
                 f"{totals['UpdatedRecipients']} updated, {totals['NotValidRecipients']} not valid")
         for key in DEFAULT_GROUPS:
