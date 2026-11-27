@@ -70,7 +70,7 @@ Exit codes, the same for the three scripts:
 2. `./sync_ydea_mailup.py --apply --create-groups`: creates the groups and imports.
 3. From then on, schedule `./sync_ydea_mailup.py --apply` once a week, and use the same command to run it on request.
 
-**Tests.** Use list 16 (`MAILUP_LIST_ID="16"`), never list 7. To test a group move without changing Ydea, edit a copy of the JSON (for example set a company's `segmento` from `prospect` to `cliente`), run `./write_mailup.py --input copy.json --apply --max-age 100`, then run the sync again with the real data to move it back.
+**Tests.** Use list 16 (`MAILUP_LIST_ID="16"`), never list 7. To test a group move without changing Ydea, edit a copy of the JSON (for example set a company's `segmento` from `prospect` to `cliente`; a company to check has no emails in the JSON), run `./write_mailup.py --input copy.json --apply --max-age 100`, then run the sync again with the real data to move it back.
 
 **Safety stop** (`... removals out of ... members, over the limit`): nothing was written. Check `YDEA_AGENTI` and what changed in Ydea. If the removals are expected (for example many companies renamed `xxx` at once), run again with a higher `--max-removals`.
 
@@ -139,7 +139,7 @@ Only records with an email address are written: companies with an empty `email` 
 
 CSV: one row per company and one row per contact, with columns `fonte` (`anagrafica` or `contatto`), `anagrafica_id`, `ragione_sociale`, `partita_iva`, `contatto_id`, `nome`, `cognome`, `ruolo`, `email`, `pec`, `agente`, `tipo` (Ydea type), `segmento` (empty with `--no-classify`), `data_modifica`.
 
-JSON: `generato` (generation time, checked by `write_mailup.py`), `filtroAgenti`, and the companies with their contacts nested under `contatti`, plus `agenti`, `tipo`, `segmento`, `contrattoAttivo` and `fatturaRecente` on each company. A contact whose company is not in the output (no email, or unchanged with `--since`) appears under a company entry with only `id`, `ragioneSociale` and `partitaIva`. Contacts without a company go under `contattiSenzaAnagrafica`.
+JSON: `generato` (generation time, checked by `write_mailup.py`), `filtroAgenti`, and the companies with their contacts nested under `contatti`, plus `agenti`, `tipo`, `segmento`, `contrattoAttivo` and `fatturaRecente` on each company. A contact whose company is not in the output (no email, or unchanged with `--since`) appears under a company entry with only `id`, `ragioneSociale` and `partitaIva`. The JSON holds in clear only the emails that MailUp imports. A company to check keeps no email, PEC or contacts, only `emailNonImportate`, the number of its emails. `contattiSenzaAnagrafica` is the number of contacts without a company, which are never imported; with `YDEA_AGENTI` it is always 0, because such a contact has no sales agent.
 
 On a full run the JSON also has `fuoriPerimetro`: the emails Ydea knows that are not imported, as salted SHA-256 hashes (`sale` and `sha256`). They are the company and contact emails of other sales agents (partners included), of `xx`/`xxx` companies and of companies to check, minus any address that is also imported. The salt is new at every run. A hash cannot be read back, but anyone who already has an address can check whether it is in the list: the file stays private.
 

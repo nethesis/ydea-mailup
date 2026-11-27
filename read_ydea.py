@@ -447,6 +447,20 @@ def company_extra(company):
     return extra
 
 
+def drop_unimported_emails(company):
+    """Keep in clear only the emails that MailUp imports. A classified company
+    outside the imported segments (a company to check) loses its email, PEC
+    and contacts, and keeps only how many emails it had. Its addresses are
+    already among the fuoriPerimetro hashes."""
+    if "segmento" not in company or company["segmento"] in IMPORTED_SEGMENTS:
+        return
+    emails = [company.get("email")] + [c.get("email") for c in company["contatti"]]
+    company["emailNonImportate"] = sum(1 for e in emails if (e or "").strip())
+    for key in ("email", "pec"):
+        company.pop(key, None)
+    company["contatti"] = []
+
+
 def build_json(anagrafiche, contatti, by_id, since, wanted, out_of_scope=None):
     companies = {}
     for a in anagrafiche:
@@ -460,8 +474,14 @@ def build_json(anagrafiche, contatti, by_id, since, wanted, out_of_scope=None):
             **company_extra(a),
             "contatti": [],
         }
-    orphans = []
+    # Contacts without a company are never imported: only their number is
+    # kept, and their addresses are among the fuoriPerimetro hashes.
+    orphans = 0
     for c in contatti:
+        company_id = c.get("aziendaId")
+        if company_id is None:
+            orphans += 1
+            continue
         contact = {
             "id": c.get("id"),
             "nome": c.get("nome"),
@@ -470,10 +490,6 @@ def build_json(anagrafiche, contatti, by_id, since, wanted, out_of_scope=None):
             "email": c.get("email"),
             "dataModifica": c.get("dataModifica"),
         }
-        company_id = c.get("aziendaId")
-        if company_id is None:
-            orphans.append(contact)
-            continue
         if company_id not in companies:
             # The company has no email, or with --since it did not change.
             company = by_id.get(company_id, {})
@@ -485,6 +501,8 @@ def build_json(anagrafiche, contatti, by_id, since, wanted, out_of_scope=None):
                 "contatti": [],
             }
         companies[company_id]["contatti"].append(contact)
+    for company in companies.values():
+        drop_unimported_emails(company)
     document = {
         "generato": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "modificatiDal": since,

@@ -202,14 +202,17 @@ def build_recipients(document):
         group = SEGMENT_GROUP.get(company.get("segmento"))
         if not group:
             stats["skipped_companies"] += 1
-            stats["skipped_emails"] += len(emails)
+            # read_ydea.py leaves out the emails it does not import
+            stats["skipped_emails"] += company.get("emailNonImportate", len(emails))
             continue
         name = (company.get("ragioneSociale") or "").strip()
         add(group, company.get("email"), {"name": name, "azienda": name})
         for contact in company.get("contatti") or []:
             add(group, contact.get("email"), contact_values(contact, name))
-    stats["orphans"] = sum(1 for c in document.get("contattiSenzaAnagrafica") or []
-                           if (c.get("email") or "").strip())
+    orphans = document.get("contattiSenzaAnagrafica") or 0
+    # a list in a JSON written before read_ydea.py kept only the number
+    stats["orphans"] = orphans if isinstance(orphans, int) else sum(
+        1 for c in orphans if (c.get("email") or "").strip())
 
     both = set(groups["clienti"]) & set(groups["prospect"])
     for email in both:
