@@ -67,7 +67,7 @@ The filter is computed from Ydea at every run on purpose: a saved list of custom
 Two outputs are meant for the sales agents, to fix the data in Ydea:
 
 - `ydea-clienti-prospect-lead.csv`: every company with type `Prospect`, also those that are customers (column `segmento`, to spot the type to fix), and every Ydea lead (`fonte` = `lead`). Leads are not imported into MailUp.
-- `ydea-clienti-da-verificare/<agent>.csv`: one file per sales agent with the companies `da verificare`, also those without email, and an empty column `decisione` to fill in: prospect, former customer, or to delete. `senza-agente.csv` holds the companies without an agent. The CSV files already in the directory are removed at every run.
+- `ydea-clienti-da-verificare/<agent>.csv`: one file per sales agent with the companies `da verificare`, also those without email. The sales agent fixes each company in Ydea: prefix `xxx` for a former customer, another agent for a company now followed by someone else, the contract for a customer, the email. `senza-agente.csv` holds the companies without an agent. The CSV files already in the directory are removed at every run.
 
 They are written only on a full run: not with `--since`, `--no-details` or `--no-classify`. With `--agente`, they hold that agent's companies and leads only.
 

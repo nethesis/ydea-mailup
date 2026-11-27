@@ -102,7 +102,6 @@ CHECK_COLUMNS = [
     "agente",
     "tipo",
     "data_modifica",
-    "decisione",
 ]
 
 
@@ -599,7 +598,6 @@ def write_check_lists(directory, anagrafiche, contatti, wanted):
                 "agente": " / ".join(a.get("_agenti", [])),
                 "tipo": a.get("tipo"),
                 "data_modifica": a.get("dataModifica"),
-                "decisione": "",
             }
     for name, rows in by_file.items():
         rows = sorted(rows.values(), key=lambda row: (row["ragione_sociale"] or "").lower())
