@@ -29,7 +29,7 @@ Fill in `.env`; the variables can also come from the environment, which wins ove
 | Variable | Meaning |
 |-|-|
 | `YDEA_ID`, `YDEA_API_KEY` | Ydea API credentials (Ydea: Settings > My Company > API) |
-| `YDEA_AGENTI` | Sales agents whose companies are synced, comma-separated, case-insensitive part of the Ydea name: today `gaggiano,angelini` |
+| `YDEA_AGENTI` | Sales agents whose companies are synced, comma-separated, case-insensitive part of the Ydea name, e.g. `rossi,bianchi` |
 | `MAILUP_CLIENT_ID`, `MAILUP_CLIENT_SECRET` | MailUp API keys (Settings > Advanced settings > Developer's corner > API keys) |
 | `MAILUP_USERNAME`, `MAILUP_PASSWORD` | MailUp user for the API |
 | `MAILUP_LIST_ID` | Destination list: `7` (Nethesis Marketing) in production, `16` (YdeaTest) for tests |
@@ -102,7 +102,7 @@ Exit codes, the same for the three scripts:
 | `--check-lists` | Also write the prospect/lead list and the per-agent lists to check; reads the leads too |
 | `--since YYYY-MM-DD` | Only records modified on or after that date (UTC). Not for the sync: see below |
 | `--no-details` | Skip the per-company detail: no company email, PEC or sales agent |
-| `--agente NAME` | Only companies of this sales agent (case-insensitive part of the Ydea name, e.g. `gaggiano`), and their contacts; repeat for more agents. Default: `YDEA_AGENTI` |
+| `--agente NAME` | Only companies of this sales agent (case-insensitive part of the Ydea name, e.g. `rossi`), and their contacts; repeat for more agents. Default: `YDEA_AGENTI` |
 | `--tutti-gli-agenti` | Ignore `YDEA_AGENTI`: companies of every agent |
 | `--mesi-fatture N` | A company is a customer with an active contract or an invoice in the last N months, default 24 |
 | `--no-classify` | Skip contracts and invoices: no segment, no check lists |

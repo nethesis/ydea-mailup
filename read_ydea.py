@@ -655,7 +655,7 @@ def parse_args():
                         help="skip the per-company detail: no company email, PEC or sales agent")
     parser.add_argument("--agente", action="append", default=[], metavar="NAME",
                         help="only companies of this sales agent (case-insensitive substring "
-                             "of the Ydea name, e.g. gaggiano); repeat for more agents. "
+                             "of the Ydea name, e.g. rossi); repeat for more agents. "
                              "Default: YDEA_AGENTI, comma-separated")
     parser.add_argument("--tutti-gli-agenti", action="store_true",
                         help="ignore YDEA_AGENTI and read the companies of every agent")
