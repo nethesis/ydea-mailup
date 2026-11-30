@@ -380,6 +380,18 @@ def normalize_email(value):
     return (value or "").strip().lower()
 
 
+def split_emails(value):
+    """The addresses of an email field, normalized. Some Ydea fields hold
+    more than one, separated by ";", "," or spaces: MailUp would reject the
+    whole field as one address."""
+    return [e for e in re.split(r"[;,\s]+", normalize_email(value)) if e]
+
+
+def record_emails(records):
+    """Every address of the email fields of these records."""
+    return {e for r in records for e in split_emails(r.get("email"))}
+
+
 def email_hash(salt, email):
     """Salted SHA-256 of a normalized email: comparable, not readable."""
     return hashlib.sha256((salt + normalize_email(email)).encode("utf-8")).hexdigest()
@@ -393,10 +405,10 @@ def out_of_scope_hashes(all_companies, all_contacts, kept_companies, kept_contac
     scope, unless the same address is also imported. A fresh random salt per
     run keeps the hashes of one file from matching those of another."""
     imported_ids = {a.get("id") for a in kept_companies if a.get("_segmento") in IMPORTED_SEGMENTS}
-    imported = {normalize_email(a.get("email")) for a in kept_companies if a.get("id") in imported_ids}
-    imported |= {normalize_email(c.get("email")) for c in kept_contacts if c.get("aziendaId") in imported_ids}
-    known = {normalize_email(r.get("email")) for r in list(all_companies) + list(all_contacts)}
-    out = (known - imported) - {""}
+    imported = record_emails(a for a in kept_companies if a.get("id") in imported_ids)
+    imported |= record_emails(c for c in kept_contacts if c.get("aziendaId") in imported_ids)
+    known = record_emails(list(all_companies) + list(all_contacts))
+    out = known - imported
     salt = secrets.token_hex(16)
     return {"sale": salt, "sha256": sorted(email_hash(salt, e) for e in out)}
 
@@ -455,7 +467,7 @@ def drop_unimported_emails(company):
     if "segmento" not in company or company["segmento"] in IMPORTED_SEGMENTS:
         return
     emails = [company.get("email")] + [c.get("email") for c in company["contatti"]]
-    company["emailNonImportate"] = sum(1 for e in emails if (e or "").strip())
+    company["emailNonImportate"] = sum(len(split_emails(e)) for e in emails)
     for key in ("email", "pec"):
         company.pop(key, None)
     company["contatti"] = []

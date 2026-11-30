@@ -151,6 +151,8 @@ On a full run the JSON also has `fuoriPerimetro`: the emails Ydea knows that are
 - segment `prospect`: company and contact emails into the group `Ydea - Prospect`
 - segment `da verificare`, and contacts without a company: not imported
 
+An email field of Ydea that holds more than one address, separated by `;`, `,` or spaces, is split: each address is imported, and checked against `fuoriPerimetro`, on its own. MailUp would reject the whole field as one invalid address.
+
 Contacts get the MailUp fields nome, cognome and azienda; companies get azienda. The fields are matched by description (`nome`/`name`, `cognome`/`surname`, `azienda`/`company`); a field that is not found is left out, with a warning.
 
 ```bash

@@ -47,7 +47,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from read_ydea import email_hash, load_env_file, log, normalize_email
+from read_ydea import email_hash, load_env_file, log, split_emails
 
 TOKEN_URL = os.environ.get("MAILUP_TOKEN_URL", "https://services.mailup.com/Authorization/OAuth/Token")
 CONSOLE_URL = os.environ.get("MAILUP_CONSOLE_URL", "https://services.mailup.com/API/v1.1/Rest/ConsoleService.svc")
@@ -185,18 +185,16 @@ def build_recipients(document):
     stats = {"duplicates": 0, "both": 0, "skipped_companies": 0,
              "skipped_emails": 0, "orphans": 0, "classified": 0}
 
-    def add(group, email, values):
-        email = normalize_email(email)
-        if not email:
-            return
-        if email in groups[group]:
-            stats["duplicates"] += 1
-            return
-        groups[group][email] = values
+    def add(group, field, values):
+        for email in split_emails(field):
+            if email in groups[group]:
+                stats["duplicates"] += 1
+                continue
+            groups[group][email] = values
 
     for company in document.get("anagrafiche") or []:
-        emails = [company.get("email")] + [c.get("email") for c in company.get("contatti") or []]
-        emails = [e for e in emails if (e or "").strip()]
+        fields = [company.get("email")] + [c.get("email") for c in company.get("contatti") or []]
+        emails = [e for field in fields for e in split_emails(field)]
         if "segmento" in company:
             stats["classified"] += 1
         group = SEGMENT_GROUP.get(company.get("segmento"))
