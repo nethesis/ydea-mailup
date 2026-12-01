@@ -127,8 +127,13 @@ def load_env_file(path):
             if not sep:
                 continue
             value = value.strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-                value = value[1:-1]
+            if value[:1] in ("\"", "'") and value[0] in value[1:]:
+                # a quoted value ends at its closing quote: what follows,
+                # such as a comment, is not part of it
+                value = value[1:value.index(value[0], 1)]
+            else:
+                # an unquoted value ends before " #", a comment
+                value = re.split(r"\s+#", value, maxsplit=1)[0]
             os.environ.setdefault(key.strip(), value)
 
 
