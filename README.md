@@ -6,14 +6,14 @@ Requires Python 3.9 or later; no external libraries.
 
 | Script | What it does |
 |-|-|
-| `sync_ydea_mailup.py` | The command to schedule and to run on request: `read_ydea.py`, then `write_mailup.py` |
+| `sync_ydea_mailup.py` | The command marketing runs before each newsletter: `read_ydea.py`, then `write_mailup.py` |
 | `read_ydea.py` | Reads Ydea, writes `ydea-clienti.json`; on request also a CSV and the check lists for the sales agents |
 | `write_mailup.py` | Imports `ydea-clienti.json` into the MailUp groups |
 | `ydea_census.py` | Aggregate counts of the Ydea data, to plan the sync |
 
 ```bash
 ./sync_ydea_mailup.py                    # dry run: reads Ydea, shows what would change in MailUp
-./sync_ydea_mailup.py --apply            # weekly run and run on request
+./sync_ydea_mailup.py --apply            # before each newsletter
 ./read_ydea.py --format both --check-lists      # by hand: CSV and check lists for the sales agents
 ```
 
@@ -68,7 +68,7 @@ Exit codes, the same for the three scripts:
 
 1. `./sync_ydea_mailup.py`: dry run. Check the counts and that the groups are reported as missing.
 2. `./sync_ydea_mailup.py --apply --create-groups`: creates the groups and imports.
-3. From then on, schedule `./sync_ydea_mailup.py --apply` once a week, and use the same command to run it on request.
+3. From then on, marketing runs `./sync_ydea_mailup.py --apply` before each newsletter to the groups, following [ISTRUZIONI-MARKETING.md](ISTRUZIONI-MARKETING.md) (in Italian).
 
 **Tests.** Use list 16 (`MAILUP_LIST_ID="16"`), never list 7. To test a group move without changing Ydea, edit a copy of the JSON (for example set a company's `segmento` from `prospect` to `cliente`; a company to check has no emails in the JSON), run `./write_mailup.py --input copy.json --apply --max-age 100`, then run the sync again with the real data to move it back.
 
