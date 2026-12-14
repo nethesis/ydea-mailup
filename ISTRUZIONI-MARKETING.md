@@ -5,7 +5,7 @@ Lo script copia in MailUp i clienti e i prospect di Ydea, cioè quelli dei comme
 - **Ydea - Clienti**: aziende con un contratto attivo o una fattura negli ultimi 24 mesi, con i loro contatti.
 - **Ydea - Prospect**: aziende di tipo Prospect in Ydea, senza contratti né fatture recenti.
 
-Lancialo prima di ogni newsletter inviata a questi gruppi, così i gruppi sono allineati a Ydea.
+I gruppi si aggiornano da soli ogni martedì mattina, verso le 6 o le 7 ora italiana. Lancia lo script a mano solo se vuoi i gruppi allineati alle ultime modifiche in Ydea prima di un invio.
 
 ## Una volta sola
 
@@ -15,7 +15,7 @@ Questa preparazione la fa chi gestisce lo script, non il marketing:
 - il file `.env` con le credenziali di Ydea e di MailUp e `MAILUP_LIST_ID="7"`;
 - un assistente AI che può eseguire comandi nel terminale di quel computer, per esempio Codex di OpenAI o Claude Code. La chat di ChatGPT nel browser non può farlo.
 
-## Prima di ogni newsletter
+## Aggiornare i gruppi a mano
 
 1. Apri l'assistente AI nella cartella del repository.
 2. Incolla questo messaggio:

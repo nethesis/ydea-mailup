@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sync Ydea Cloud into MailUp: read_ydea.py, then write_mailup.py.
 
-The command marketing runs before each newsletter. It reads Ydea into
+Run every week by GitHub Actions, or by hand. It reads Ydea into
 ydea-clienti.json next to the script, then imports it into MailUp. If the
 read fails, MailUp is not touched. No CSV and no check lists: for those, run
 read_ydea.py --format both --check-lists by hand.

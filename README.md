@@ -6,14 +6,14 @@ Requires Python 3.9 or later; no external libraries.
 
 | Script | What it does |
 |-|-|
-| `sync_ydea_mailup.py` | The command marketing runs before each newsletter: `read_ydea.py`, then `write_mailup.py` |
+| `sync_ydea_mailup.py` | The sync, run every week by GitHub Actions or by hand: `read_ydea.py`, then `write_mailup.py` |
 | `read_ydea.py` | Reads Ydea, writes `ydea-clienti.json`; on request also a CSV and the check lists for the sales agents |
 | `write_mailup.py` | Imports `ydea-clienti.json` into the MailUp groups |
 | `ydea_census.py` | Aggregate counts of the Ydea data, to plan the sync |
 
 ```bash
 ./sync_ydea_mailup.py                    # dry run: reads Ydea, shows what would change in MailUp
-./sync_ydea_mailup.py --apply            # before each newsletter
+./sync_ydea_mailup.py --apply            # writes MailUp: weekly in GitHub Actions, or by hand
 ./read_ydea.py --format both --check-lists      # by hand: CSV and check lists for the sales agents
 ```
 
@@ -68,7 +68,7 @@ Exit codes, the same for the three scripts:
 
 1. `./sync_ydea_mailup.py`: dry run. Check the counts and that the groups are reported as missing.
 2. `./sync_ydea_mailup.py --apply --create-groups`: creates the groups and imports.
-3. From then on, marketing runs `./sync_ydea_mailup.py --apply` before each newsletter to the groups, following [ISTRUZIONI-MARKETING.md](ISTRUZIONI-MARKETING.md) (in Italian).
+3. From then on, the weekly run keeps the groups aligned (see below). Marketing runs `./sync_ydea_mailup.py --apply` by hand only to align them before a newsletter, following [ISTRUZIONI-MARKETING.md](ISTRUZIONI-MARKETING.md) (in Italian).
 
 **Tests.** Use list 16 (`MAILUP_LIST_ID="16"`), never list 7. To test a group move without changing Ydea, edit a copy of the JSON (for example set a company's `segmento` from `prospect` to `cliente`; a company to check has no emails in the JSON), run `./write_mailup.py --input copy.json --apply --max-age 100`, then run the sync again with the real data to move it back.
 
@@ -79,6 +79,14 @@ Exit codes, the same for the three scripts:
 **JSON too old** (`... generated ... hours ago, more than --max-age`): `write_mailup.py` was run alone on an old file. Run `sync_ydea_mailup.py`, or `read_ydea.py` first.
 
 **Check lists for the sales agents.** Run `./read_ydea.py --format both --check-lists`, then copy the files out of `ydea-clienti-da-verificare/` before editing or sending them: the next run with `--check-lists` empties that directory. The sales agents fix the data in Ydea; the next sync picks up the changes. See [Check lists](#check-lists).
+
+## Weekly run
+
+The workflow `.github/workflows/sync.yml` runs `sync_ydea_mailup.py --apply` in GitHub Actions. The scheduler of [nethesis/infra-crond](https://github.com/nethesis/infra-crond) starts it every Tuesday at 05:00 UTC, through `workflow_dispatch`. To run it by hand: Actions > Sync Ydea to MailUp > Run workflow; clear `apply` for a dry run.
+
+- The credentials are repository secrets: `YDEA_ID`, `YDEA_API_KEY`, `YDEA_AGENTI`, `MAILUP_CLIENT_ID`, `MAILUP_CLIENT_SECRET`, `MAILUP_USERNAME`, `MAILUP_PASSWORD`. `MAILUP_LIST_ID` is a repository variable.
+- The repository is public, so the job log is public too. The scripts print only counts. The workflow never uploads `ydea-clienti.json`.
+- A failed run, for example a safety stop, is reported by GitHub to the owner of the infra-crond token. Follow the procedures above, then run the workflow again.
 
 ## Reading Ydea
 
