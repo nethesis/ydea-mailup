@@ -1,0 +1,46 @@
+# Weekly sync of Ydea into MailUp. Started by the infra-crond scheduler
+# (nethesis/infra-crond) through workflow_dispatch, or by hand from the
+# Actions tab. The repository is public: the job prints only counts, and
+# ydea-clienti.json (personal data) is never uploaded as an artifact.
+name: Sync Ydea to MailUp
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Write to MailUp (false: dry run, report only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-ydea-mailup
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the sync
+        env:
+          YDEA_ID: ${{ secrets.YDEA_ID }}
+          YDEA_API_KEY: ${{ secrets.YDEA_API_KEY }}
+          YDEA_AGENTI: ${{ secrets.YDEA_AGENTI }}
+          MAILUP_CLIENT_ID: ${{ secrets.MAILUP_CLIENT_ID }}
+          MAILUP_CLIENT_SECRET: ${{ secrets.MAILUP_CLIENT_SECRET }}
+          MAILUP_USERNAME: ${{ secrets.MAILUP_USERNAME }}
+          MAILUP_PASSWORD: ${{ secrets.MAILUP_PASSWORD }}
+          MAILUP_LIST_ID: ${{ vars.MAILUP_LIST_ID }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            python3 sync_ydea_mailup.py --apply
+          else
+            python3 sync_ydea_mailup.py
+          fi
