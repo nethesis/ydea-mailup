@@ -86,7 +86,7 @@ The workflow `.github/workflows/sync.yml` runs `sync_ydea_mailup.py --apply` in 
 
 - The credentials are repository secrets: `YDEA_ID`, `YDEA_API_KEY`, `YDEA_AGENTI`, `MAILUP_CLIENT_ID`, `MAILUP_CLIENT_SECRET`, `MAILUP_USERNAME`, `MAILUP_PASSWORD`. `MAILUP_LIST_ID` is a repository variable.
 - The repository is public, so the job log is public too. The scripts print counts, and sales agent names only masked: the first two characters, then asterisks (`RO*********`). The workflow never uploads `ydea-clienti.json`.
-- A run takes about 50 minutes in GitHub Actions; the workflow stops it after 90.
+- A run takes about 50 minutes in GitHub Actions. MailUp can leave an import queued for hours, so the workflow passes `--import-timeout 180` and stops the job after 300 minutes.
 - A failed run, for example a safety stop, is reported by GitHub to the owner of the infra-crond token. Follow the procedures above, then run the workflow again.
 
 ## Reading Ydea

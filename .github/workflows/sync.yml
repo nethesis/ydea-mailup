@@ -22,7 +22,10 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # MailUp can leave an import queued for hours: wait up to 180 minutes
+    # for each import (--import-timeout), on top of about 50 minutes of
+    # reading Ydea.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,7 +43,7 @@ jobs:
           APPLY: ${{ inputs.apply }}
         run: |
           if [ "$APPLY" = "true" ]; then
-            python3 sync_ydea_mailup.py --apply
+            python3 sync_ydea_mailup.py --apply --import-timeout 180
           else
-            python3 sync_ydea_mailup.py
+            python3 sync_ydea_mailup.py --import-timeout 180
           fi
