@@ -370,11 +370,19 @@ def summary_by_agent(anagrafiche, contatti, classified):
     log("by sales agent:")
     log(header + f" {'contact emails':>14}")
     for agent, row in sorted(rows.items(), key=lambda item: -item[1]["aziende"]):
-        line = f"  {agent[:26]:<26} {row['aziende']:>9} {row['email']:>9}"
+        line = f"  {mask_name(agent)[:26]:<26} {row['aziende']:>9} {row['email']:>9}"
         if classified:
             line += (f" {row[SEGMENT_CUSTOMER]:>9} {row[SEGMENT_PROSPECT]:>9}"
                      f" {row[SEGMENT_CHECK]:>9}")
         log(line + f" {row['contatti_email']:>14}")
+
+
+def mask_name(name):
+    """A sales agent name for the log, which can be public (GitHub Actions):
+    the first two characters, then one asterisk per remaining character."""
+    if name == NO_AGENT:
+        return name
+    return name[:2] + "*" * max(len(name) - 2, 0)
 
 
 def has_email(record):
@@ -746,7 +754,7 @@ def main():
         anagrafiche = [a for a in anagrafiche if matches_agent(a, wanted)]
         kept = {a.get("id") for a in anagrafiche}
         contatti = [c for c in contatti if c.get("aziendaId") in kept]
-        log(f"agent filter {', '.join(wanted)}: {len(anagrafiche)} companies, {len(contatti)} contacts")
+        log(f"agent filter {', '.join(map(mask_name, wanted))}: {len(anagrafiche)} companies, {len(contatti)} contacts")
     # Contacts also carry their company name: with --since their company may
     # not be in the list, so check both the id and the name.
     former = {a.get("id") for a in anagrafiche if is_former_customer(a.get("ragioneSociale"))}

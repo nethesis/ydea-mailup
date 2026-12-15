@@ -47,7 +47,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from read_ydea import email_hash, load_env_file, log, split_emails
+from read_ydea import email_hash, load_env_file, log, mask_name, split_emails
 
 TOKEN_URL = os.environ.get("MAILUP_TOKEN_URL", "https://services.mailup.com/Authorization/OAuth/Token")
 CONSOLE_URL = os.environ.get("MAILUP_CONSOLE_URL", "https://services.mailup.com/API/v1.1/Rest/ConsoleService.svc")
@@ -396,7 +396,7 @@ def main():
             "run read_ydea.py again, or sync_ydea_mailup.py")
         return 2
     agents = document.get("filtroAgenti")
-    log(f"{args.input}: sales agents {', '.join(agents) if agents else 'all (no filter)'}")
+    log(f"{args.input}: sales agents {', '.join(map(mask_name, agents)) if agents else 'all (no filter)'}")
     out_of_scope = load_out_of_scope(document)
     if out_of_scope:
         log(f"out of scope for Ydea: {len(out_of_scope[1])} emails")

@@ -85,7 +85,8 @@ Exit codes, the same for the three scripts:
 The workflow `.github/workflows/sync.yml` runs `sync_ydea_mailup.py --apply` in GitHub Actions. The scheduler of [nethesis/infra-crond](https://github.com/nethesis/infra-crond) starts it every Tuesday at 05:00 UTC, through `workflow_dispatch`. To run it by hand: Actions > Sync Ydea to MailUp > Run workflow; clear `apply` for a dry run.
 
 - The credentials are repository secrets: `YDEA_ID`, `YDEA_API_KEY`, `YDEA_AGENTI`, `MAILUP_CLIENT_ID`, `MAILUP_CLIENT_SECRET`, `MAILUP_USERNAME`, `MAILUP_PASSWORD`. `MAILUP_LIST_ID` is a repository variable.
-- The repository is public, so the job log is public too. The scripts print only counts. The workflow never uploads `ydea-clienti.json`.
+- The repository is public, so the job log is public too. The scripts print counts, and sales agent names only masked: the first two characters, then asterisks (`RO*********`). The workflow never uploads `ydea-clienti.json`.
+- A run takes about 50 minutes in GitHub Actions; the workflow stops it after 90.
 - A failed run, for example a safety stop, is reported by GitHub to the owner of the infra-crond token. Follow the procedures above, then run the workflow again.
 
 ## Reading Ydea
@@ -132,7 +133,7 @@ The workflow `.github/workflows/sync.yml` runs `sync_ydea_mailup.py --apply` in 
 
   An invoice or a contract wins over the Ydea type: a company with type `Prospect` and a recent invoice is a customer, so nobody needs to change the type from `Prospect` to `Cliente` (the Business integration does not allow it). Only contracts and invoices recorded in Ydea count. A prospect that Ydea recreates as a customer becomes `cliente` at its first invoice or contract.
 - Former customers: a company whose name starts with `xx` (any case, so `xxx` too, e.g. `xxACME SRL`, `xxxACME SRL` or `XXX_ACME SRL`) is deleted or a former customer. It is left out of every output with its contacts, whatever its invoices or contracts. A real name starting with `xx`, such as `XXL SRL`, is left out too.
-- The script prints on stderr a per-agent table (companies, with email, customers, prospects, to check, contact emails; a company with two agents counts for both) and the totals.
+- The script prints on stderr a per-agent table (companies, with email, customers, prospects, to check, contact emails; a company with two agents counts for both) and the totals. Agent names are masked: first two characters, then asterisks.
 
 ### Check lists
 
