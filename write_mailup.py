@@ -59,6 +59,11 @@ SEGMENT_GROUP = {"cliente": "clienti", "prospect": "prospect"}
 # now puts it in the group on the right.
 MOVES = (("prospect", "clienti"), ("clienti", "prospect"))
 REMOVE_PAUSE = 0.25  # MailUp allows 5 calls per second per method
+# MailUp can leave an import queued until the next import on the same list
+# arrives, mostly when it is sent right after the previous one completes.
+IMPORT_PAUSE = 15  # seconds between a completed import and the next one
+RESEND_AFTER = 120  # seconds in queue before sending the same batch again
+MAX_RESENDS = 3  # then only wait, until the timeout
 MIN_REMOVALS_ALLOWED = 10  # always allowed per group, whatever --max-removals
 
 # MailUp dynamic fields matched by their description (case-insensitive).
@@ -83,6 +88,7 @@ class MailUpClient:
         self.password = password
         self.timeout = timeout
         self.token = None
+        self.last_import_end = None  # time.monotonic() of the last completed import
 
     def login(self):
         data = urllib.parse.urlencode({
@@ -324,24 +330,61 @@ def remove_from_group(client, group_id, recipient_ids):
         time.sleep(REMOVE_PAUSE)
 
 
-def wait_import(client, import_id, poll, timeout):
-    """Wait for an import to complete; give up after `timeout` seconds, for
-    example when MailUp leaves it queued. A queued import can answer
-    HTTP 400 "Cannot access to provided import" for a few minutes: that
-    counts as not completed yet."""
-    deadline = time.monotonic() + timeout
+def import_status(client, import_id):
+    """The import status; empty while MailUp cannot show the import yet."""
+    try:
+        return client.call("GET", f"/Console/Import/{import_id}") or {}
+    except MailUpError as err:
+        # A queued import can answer HTTP 400 "Cannot access to provided
+        # import" for a few minutes: that counts as not completed yet.
+        if IMPORT_NOT_VISIBLE not in str(err):
+            raise
+        return {}
+
+
+def post_import(client, group_id, batch):
+    """Send one import, IMPORT_PAUSE seconds after the last completed one."""
+    if client.last_import_end is not None:
+        delay = IMPORT_PAUSE - (time.monotonic() - client.last_import_end)
+        if delay > 0:
+            time.sleep(delay)
+    return client.call("POST", f"/Console/Group/{group_id}/Recipients", body=batch)
+
+
+def wait_import(client, import_id, poll, timeout, resend=None):
+    """Wait for an import to complete and return its status. If it is still
+    queued after RESEND_AFTER seconds, `resend` sends the same batch again
+    (at most MAX_RESENDS times):
+    the new import makes MailUp start the queued one, and imports the same
+    recipients, so it changes nothing. Every import sent must complete.
+    Give up after `timeout` seconds."""
+    start = time.monotonic()
+    deadline = start + timeout
+    next_resend = start + RESEND_AFTER
+    pending = [import_id]
+    status = None
+    resends = 0
     while True:
-        try:
-            status = client.call("GET", f"/Console/Import/{import_id}") or {}
-        except MailUpError as err:
-            if IMPORT_NOT_VISIBLE not in str(err):
-                raise
-            status = {}
-        if status.get("Completed"):
+        for pending_id in list(pending):
+            current = import_status(client, pending_id)
+            if current.get("Completed"):
+                pending.remove(pending_id)
+                if pending_id == import_id:
+                    status = current
+        if not pending:
+            client.last_import_end = time.monotonic()
             return status
-        if time.monotonic() >= deadline:
-            raise MailUpError(f"import {import_id} not completed after {timeout / 60:g} minutes; "
+        now = time.monotonic()
+        if now >= deadline:
+            raise MailUpError(f"import {', '.join(map(str, pending))} not completed after {timeout / 60:g} minutes; "
                               "nobody was removed from the groups, run again later")
+        if resend and resends < MAX_RESENDS and now >= next_resend:
+            new_id = resend()
+            resends += 1
+            log(f"  import {', '.join(map(str, pending))} still queued after {(now - start) / 60:.0f} minutes: "
+                f"same batch sent again as import {new_id}")
+            pending.append(new_id)
+            next_resend = now + RESEND_AFTER
         time.sleep(poll)
 
 
@@ -349,9 +392,10 @@ def import_group(client, group_id, items, batch_size, poll, timeout):
     totals = {"CreatedRecipients": 0, "UpdatedRecipients": 0, "NotValidRecipients": 0}
     for start in range(0, len(items), batch_size):
         batch = items[start:start + batch_size]
-        import_id = client.call("POST", f"/Console/Group/{group_id}/Recipients", body=batch)
+        import_id = post_import(client, group_id, batch)
         # MailUp runs one import at a time: wait before sending the next batch.
-        status = wait_import(client, import_id, poll, timeout)
+        resend = lambda: client.call("POST", f"/Console/Group/{group_id}/Recipients", body=batch)
+        status = wait_import(client, import_id, poll, timeout, resend)
         for key in totals:
             totals[key] += int(status.get(key) or 0)
         log(f"  batch {start // batch_size + 1}: {len(batch)} sent, "

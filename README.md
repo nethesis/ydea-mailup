@@ -74,7 +74,7 @@ Exit codes, the same for the three scripts:
 
 **Safety stop** (`... removals out of ... members, over the limit`): nothing was written. Check `YDEA_AGENTI` and what changed in Ydea. If the removals are expected (for example many companies renamed `xxx` at once), run again with a higher `--max-removals`.
 
-**Import not completed** (`import ... not completed after ... minutes`): MailUp left the import queued. While an import is queued, MailUp can answer `400 ... Cannot access to provided import.`: the script keeps waiting until the timeout. Nobody was removed from the groups; the batches imported before stay imported. A stuck import does not hold up the next ones, so you can run again at once. If an import gets stuck again, ask MailUp support, quoting the import id.
+**Import not completed** (`import ... not completed after ... minutes`): MailUp left the import queued, even after the script sent the same batch again (see Writing MailUp). Nobody was removed from the groups; the batches imported before stay imported. Run again: the first import of the new run also starts the one left queued, which only imports the same recipients again. If it happens again, ask MailUp support, quoting the import ids.
 
 **JSON too old** (`... generated ... hours ago, more than --max-age`): `write_mailup.py` was run alone on an old file. Run `sync_ydea_mailup.py`, or `read_ydea.py` first.
 
@@ -194,7 +194,7 @@ Behaviour:
 - An email in both segments (for example an address shared by two companies) goes to `Ydea - Clienti` only. The same email in more than one Ydea record is imported once; the first record wins.
 - Recipients already unsubscribed in MailUp stay unsubscribed: the import never sets `ConfirmEmail`, and MailUp does not resubscribe them. New recipients are imported as subscribed, without a confirmation email.
 - Empty Ydea values are not sent, so they never blank a field already filled in MailUp.
-- Imports run in batches, one at a time, because MailUp runs one import at a time. An import not completed within `--import-timeout` minutes stops the script with an error, before any removal.
+- Imports run in batches, one at a time, because MailUp runs one import at a time, 15 seconds apart. MailUp can leave an import queued, for hours, until the next import on the same list arrives; it happened to imports sent right after the previous one completed. So if an import is still queued after 2 minutes, the script sends the same batch again, at most 3 times: the new import starts the queued one and imports the same recipients, so it changes nothing. While an import is queued, MailUp can answer `400 ... Cannot access to provided import.`: the script keeps waiting. An import not completed within `--import-timeout` minutes stops the script with an error, before any removal.
 
 ## Network errors
 
