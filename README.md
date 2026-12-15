@@ -74,7 +74,7 @@ Exit codes, the same for the three scripts:
 
 **Safety stop** (`... removals out of ... members, over the limit`): nothing was written. Check `YDEA_AGENTI` and what changed in Ydea. If the removals are expected (for example many companies renamed `xxx` at once), run again with a higher `--max-removals`.
 
-**Import not completed** (`import ... not completed after ... minutes`): MailUp left the import queued. Nobody was removed from the groups. Run again later; if it happens again, ask MailUp support, quoting the import id.
+**Import not completed** (`import ... not completed after ... minutes`): MailUp left the import queued. While an import is queued, MailUp can answer `400 ... Cannot access to provided import.`: the script keeps waiting until the timeout. Nobody was removed from the groups. Run again later; if it happens again, ask MailUp support, quoting the import id.
 
 **JSON too old** (`... generated ... hours ago, more than --max-age`): `write_mailup.py` was run alone on an old file. Run `sync_ydea_mailup.py`, or `read_ydea.py` first.
 

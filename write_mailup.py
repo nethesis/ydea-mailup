@@ -51,6 +51,8 @@ from read_ydea import email_hash, load_env_file, log, mask_name, split_emails
 
 TOKEN_URL = os.environ.get("MAILUP_TOKEN_URL", "https://services.mailup.com/Authorization/OAuth/Token")
 CONSOLE_URL = os.environ.get("MAILUP_CONSOLE_URL", "https://services.mailup.com/API/v1.1/Rest/ConsoleService.svc")
+# MailUp error for an import that is queued and not yet readable.
+IMPORT_NOT_VISIBLE = "Cannot access to provided import"
 DEFAULT_GROUPS = {"clienti": "Ydea - Clienti", "prospect": "Ydea - Prospect"}
 SEGMENT_GROUP = {"cliente": "clienti", "prospect": "prospect"}
 # A recipient found in the group on the left is removed from it when Ydea
@@ -324,10 +326,17 @@ def remove_from_group(client, group_id, recipient_ids):
 
 def wait_import(client, import_id, poll, timeout):
     """Wait for an import to complete; give up after `timeout` seconds, for
-    example when MailUp leaves it queued."""
+    example when MailUp leaves it queued. A queued import can answer
+    HTTP 400 "Cannot access to provided import" for a few minutes: that
+    counts as not completed yet."""
     deadline = time.monotonic() + timeout
     while True:
-        status = client.call("GET", f"/Console/Import/{import_id}") or {}
+        try:
+            status = client.call("GET", f"/Console/Import/{import_id}") or {}
+        except MailUpError as err:
+            if IMPORT_NOT_VISIBLE not in str(err):
+                raise
+            status = {}
         if status.get("Completed"):
             return status
         if time.monotonic() >= deadline:
